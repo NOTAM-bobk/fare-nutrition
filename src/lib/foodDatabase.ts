@@ -1413,6 +1413,53 @@ export function seedOption(seed: FoodSeed): FoodOption {
   };
 }
 
+const BARE_SERVING_UNITS = new Set([
+  'serving',
+  'servings',
+  'g',
+  'gram',
+  'grams',
+  'oz',
+  'ounce',
+  'ounces',
+  'cup',
+  'cups',
+  'tbsp',
+  'tsp',
+  'piece',
+  'pieces',
+  'slice',
+  'slices',
+  'bowl',
+  'bowls',
+  'meal',
+  'meals',
+  'item',
+  'items',
+  'can',
+  'cans',
+  'fillet',
+  'fillets',
+  'handful',
+  'handfuls',
+]);
+
+/**
+ * Saved foods store a full serving label in `serving_unit` (for example
+ * "1 cup (170 g)" or "about 8 shrimp"). Legacy or external rows may only have
+ * a bare unit plus a numeric `serving_size`; prefix the count only in that case.
+ */
+export function savedFoodServingLabel(food: Pick<SavedFood, 'serving_size' | 'serving_unit'>): string {
+  const unit = (food.serving_unit ?? '').trim();
+  const size = Number.isFinite(food.serving_size) && food.serving_size > 0 ? round1(food.serving_size) : 1;
+  if (!unit) return `${size} ${size === 1 ? 'serving' : 'servings'}`;
+  if (BARE_SERVING_UNITS.has(unit.toLowerCase())) {
+    const plural = size !== 1 && /^(serving|cup|slice|piece|bowl|meal|item|can|fillet|handful)$/i.test(unit);
+    return `${size} ${plural ? `${unit}s` : unit}`;
+  }
+  return unit;
+}
+
 export function savedFoodOption(food: SavedFood): FoodOption {
   const grams = food.serving_grams && food.serving_grams > 0 ? food.serving_grams : 100;
   const per100 = scaleNutrition(
@@ -1434,7 +1481,7 @@ export function savedFoodOption(food: SavedFood): FoodOption {
     name: food.name,
     brand: food.brand,
     category: 'Saved',
-    serving_label: `${food.serving_size} ${food.serving_unit}`.trim(),
+    serving_label: savedFoodServingLabel(food),
     serving_grams: grams,
     per100,
     diet: [],

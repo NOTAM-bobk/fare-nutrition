@@ -11,9 +11,9 @@
 - **Food library & manual entry** — searchable library of common foods and dishes with calories, macros, fiber, and micronutrients; favorites; custom foods; saved meals built from multiple foods; one-tap re-add.
 - **Diary & history** — day-by-day log with previous/next navigation and a calendar picker, meal detail sheets, edit or delete entries, macro breakdowns, and water history with quick-add and custom amounts.
 - **Dashboard & goals** — daily progress for calories, protein, carbs, fat, fiber, and water; logout/undo; suggested targets; toggle any goal on or off; metric/imperial units.
-- **Insights** — 7-day and 30-day trends, calorie, macro, and hydration charts, macro distribution, daily logging frequency, average intake, most-logged foods, and consistency insights.
+- **Insights** — 7/14/30-day and custom ranges, calorie and per-nutrient trend charts (protein, carbs, fat, fiber, water), macro distribution, logging rhythm, most-logged foods, meal timing, and consistency insights.
 - **Fare Coach** — a context-aware assistant that reads your diary, goals, preferences, and allergies. With no AI key it uses a built-in rule-based coach; with a key it calls a server-side model.
-- **Settings & privacy** — profile, preferences, allergies, units, theme (light/dark/system), JSON/CSV/PDF export, remove meal photos, clear food history, and permanent account deletion.
+- **Settings & privacy** — profile, preferences, allergies, time zone, units, theme (light/dark/system), JSON/CSV/PDF export, remove meal photos, clear food history, and permanent account deletion.
 - **Demo mode** — “Explore the demo” loads two weeks of sample meals in `localStorage`, no account needed.
 
 ## Tech stack

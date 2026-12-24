@@ -248,7 +248,36 @@ function profilePrefsSnapshot(profile: Profile | null) {
     allergies: [...(profile?.allergies ?? [])].sort(),
     otherDiet: profile?.other_dietary ?? '',
     otherAllergies: profile?.other_allergies ?? '',
+    timezone: profile?.timezone ?? '',
   });
+}
+
+const FALLBACK_TIMEZONES = [
+  'UTC',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Toronto',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'Asia/Kolkata',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+];
+
+function listTimeZones(current: string): string[] {
+  let zones: string[] = [];
+  try {
+    const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+    zones = intl.supportedValuesOf?.('timeZone') ?? [];
+  } catch {
+    zones = [];
+  }
+  const base = zones.length > 0 ? zones : FALLBACK_TIMEZONES;
+  return Array.from(new Set([current, ...(base.includes('UTC') ? base : ['UTC', ...base])].filter(Boolean)));
 }
 
 export function SettingsPage() {
@@ -342,6 +371,10 @@ export function SettingsPage() {
   const [allergies, setAllergies] = useState<string[]>(() => [...(profile?.allergies ?? [])]);
   const [otherDiet, setOtherDiet] = useState(profile?.other_dietary ?? '');
   const [otherAllergies, setOtherAllergies] = useState(profile?.other_allergies ?? '');
+  const [timezone, setTimezone] = useState(
+    profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  );
+  const timezoneOptions = useMemo(() => listTimeZones(timezone), [timezone]);
   const [prefsBaseline, setPrefsBaseline] = useState(() => profilePrefsSnapshot(profile));
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsError, setPrefsError] = useState<string | null>(null);
@@ -351,6 +384,7 @@ export function SettingsPage() {
     allergies: [...allergies].sort(),
     otherDiet,
     otherAllergies,
+    timezone,
   });
   const prefsDirty = currentPrefsSnapshot !== prefsBaseline;
 
@@ -364,6 +398,7 @@ export function SettingsPage() {
     setAllergies([...(profile?.allergies ?? [])]);
     setOtherDiet(profile?.other_dietary ?? '');
     setOtherAllergies(profile?.other_allergies ?? '');
+    setTimezone(profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
     setPrefsBaseline(savedPrefs);
     setPrefsError(null);
   };
@@ -377,6 +412,7 @@ export function SettingsPage() {
         allergies,
         other_dietary: otherDiet.trim().slice(0, 200),
         other_allergies: otherAllergies.trim().slice(0, 200),
+        timezone,
       });
       setPrefsBaseline(currentPrefsSnapshot);
       showToast('Food preferences updated');
@@ -895,6 +931,23 @@ export function SettingsPage() {
                   />
                 </Field>
               </div>
+
+              <Field label="Time zone" htmlFor="settings-timezone" hint="Saved with your profile">
+                <Select
+                  id="settings-timezone"
+                  value={timezone}
+                  onChange={(e) => {
+                    setTimezone(e.target.value);
+                    setPrefsError(null);
+                  }}
+                >
+                  {timezoneOptions.map((zone) => (
+                    <option key={zone} value={zone}>
+                      {zone.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
 
               <div className="flex flex-col-reverse gap-2.5 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs text-muted">{prefsDirty ? 'You have unsaved preference changes.' : 'Preferences are up to date.'}</p>

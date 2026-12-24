@@ -302,13 +302,13 @@ function CustomFoodForm({
         </Field>
         <Field label="Serving weight" htmlFor="custom-grams">
           <div className="relative">
-            <Input id="custom-grams" type="number" inputMode="decimal" min={1} step={5} value={grams} onChange={(e) => setGrams(e.target.value)} className="pr-8" />
+            <Input id="custom-grams" type="number" inputMode="decimal" min={1} step="any" value={grams} onChange={(e) => setGrams(e.target.value)} className="pr-8" />
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted">g</span>
           </div>
         </Field>
         <Field label="Calories per serving" htmlFor="custom-cal">
           <div className="relative">
-            <Input id="custom-cal" type="number" inputMode="decimal" min={0} step={10} value={calories} onChange={(e) => setCalories(e.target.value)} placeholder="0" className="pr-12" />
+            <Input id="custom-cal" type="number" inputMode="decimal" min={0} step="any" value={calories} onChange={(e) => setCalories(e.target.value)} placeholder="0" className="pr-12" />
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted">kcal</span>
           </div>
         </Field>
@@ -344,7 +344,7 @@ function MiniNum({ id, label, value, onChange }: { id: string; label: string; va
       <label htmlFor={id} className="mb-1 block text-xs font-medium text-muted">
         {label}
       </label>
-      <Input id={id} type="number" inputMode="decimal" min={0} step={0.5} value={value} onChange={(e) => onChange(e.target.value)} placeholder="0" className="h-10" />
+      <Input id={id} type="number" inputMode="decimal" min={0} step="any" value={value} onChange={(e) => onChange(e.target.value)} placeholder="0" className="h-10" />
     </div>
   );
 }

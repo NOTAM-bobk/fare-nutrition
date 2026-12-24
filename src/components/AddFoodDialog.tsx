@@ -225,8 +225,8 @@ export function AddFoodDialog({
                       <Input
                         type="number"
                         inputMode="decimal"
-                        min={0.25}
-                        step={0.25}
+                        min={0.05}
+                        step="any"
                         value={servingsInput}
                         onChange={(e) => setServingsInput(e.target.value)}
                         aria-label="Number of servings"
@@ -259,7 +259,7 @@ export function AddFoodDialog({
                         type="number"
                         inputMode="decimal"
                         min={1}
-                        step={10}
+                        step="any"
                         value={gramsInput}
                         onChange={(e) => setGramsInput(e.target.value)}
                         aria-label="Weight in grams"

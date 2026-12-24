@@ -26,17 +26,19 @@ import {
   TrendingUp,
   UtensilsCrossed,
 } from 'lucide-react';
-import type { Units } from '@/types';
+import type { MealType, Units } from '@/types';
 import { useApp } from '@/context/AppContext';
 import { sumEntries } from '@/lib/nutrition';
 import {
   addDaysKey,
   cn,
   dateKeyOf,
+  daysBetweenKeys,
   formatDateLong,
   formatKcal,
   formatWater,
   lastNDates,
+  mlToOz,
   parseDateKey,
   pct,
   round,
@@ -45,11 +47,13 @@ import {
 import { AddFoodDialog } from '@/components/AddFoodDialog';
 import { Button } from '@/components/ui/Button';
 import { ProgressBar } from '@/components/ui/Progress';
-import { Segmented } from '@/components/ui/Field';
+import { Field, Input, Segmented } from '@/components/ui/Field';
 
-type Range = '7' | '14' | '30';
+type Range = '7' | '14' | '30' | 'custom';
+type TrendMetric = 'protein' | 'carbs' | 'fat' | 'fiber' | 'water';
 
-const RANGE_DAYS: Record<Range, number> = { '7': 7, '14': 14, '30': 30 };
+const RANGE_DAYS: Record<Exclude<Range, 'custom'>, number> = { '7': 7, '14': 14, '30': 30 };
+const MAX_CUSTOM_DAYS = 90;
 
 const MACRO_COLORS = {
   protein: '#3e7e5b',
@@ -78,14 +82,28 @@ export function AnalyticsPage() {
   const { entries, water, goals, profile, theme, showToast } = useApp();
   const units: Units = profile?.units ?? 'imperial';
   const [range, setRange] = useState<Range>('7');
+  const [customFrom, setCustomFrom] = useState(() => addDaysKey(todayKey(), -13));
+  const [customTo, setCustomTo] = useState(() => todayKey());
+  const [trendMetric, setTrendMetric] = useState<TrendMetric>('protein');
   const [addOpen, setAddOpen] = useState(false);
 
   const today = todayKey();
-  const days = RANGE_DAYS[range];
+
+  const customKeys = useMemo(() => {
+    const end = !customTo || customTo > today ? today : customTo;
+    let start = customFrom && customFrom <= end ? customFrom : addDaysKey(end, -13);
+    if (daysBetweenKeys(start, end).length > MAX_CUSTOM_DAYS) start = addDaysKey(end, -(MAX_CUSTOM_DAYS - 1));
+    return daysBetweenKeys(start, end);
+  }, [customFrom, customTo, today]);
+
+  const dayKeys = useMemo(
+    () => (range === 'custom' ? customKeys : lastNDates(RANGE_DAYS[range], today)),
+    [range, customKeys, today],
+  );
+  const periodDays = dayKeys.length;
 
   const chartData = useMemo<TrendDay[]>(() => {
-    const keys = lastNDates(days, today);
-    return keys.map((key) => {
+    return dayKeys.map((key) => {
       const dayEntries = entries.filter((e) => dateKeyOf(e.consumed_at) === key);
       const totals = sumEntries(dayEntries);
       const dayWater = water
@@ -93,7 +111,7 @@ export function AnalyticsPage() {
         .reduce((sum, w) => sum + Number(w.amount_ml || 0), 0);
       return {
         key,
-        axisLabel: days === 7 ? format(parseDateKey(key), 'EEE') : format(parseDateKey(key), 'MMM d'),
+        axisLabel: dayKeys.length === 7 ? format(parseDateKey(key), 'EEE') : format(parseDateKey(key), 'MMM d'),
         fullLabel: formatDateLong(key),
         calories: Math.round(totals.calories),
         protein: round(totals.protein),
@@ -104,12 +122,16 @@ export function AnalyticsPage() {
         meals: dayEntries.length,
       };
     });
-  }, [entries, water, days, today]);
+  }, [entries, water, dayKeys]);
 
   const loggedDays = useMemo(() => chartData.filter((d) => d.meals > 0), [chartData]);
   const loggedCount = loggedDays.length;
 
-  const periodTotals = useMemo(() => sumEntries(entries.filter((e) => chartData.some((d) => d.key === dateKeyOf(e.consumed_at)))), [entries, chartData]);
+  const periodEntries = useMemo(
+    () => entries.filter((e) => dayKeys.some((k) => k === dateKeyOf(e.consumed_at))),
+    [entries, dayKeys],
+  );
+  const periodTotals = useMemo(() => sumEntries(periodEntries), [periodEntries]);
 
   const averages = useMemo(() => {
     const div = Math.max(1, loggedCount);
@@ -165,10 +187,10 @@ export function AnalyticsPage() {
     return Math.ceil((maxValue * 1.15) / 100) * 100;
   }, [chartData, calorieTarget]);
 
-  const consistency = Math.round((loggedCount / days) * 100);
+  const consistency = Math.round((loggedCount / Math.max(1, periodDays)) * 100);
   const chartStroke = theme === 'dark' ? '#b9dc7f' : '#2f6b4f';
-  const logLabel = range === '30' ? '30 days' : `${range} days`;
-  const rangeLabel = range === '7' ? '7 days' : `${range} days`;
+  const logLabel = `${periodDays} ${periodDays === 1 ? 'day' : 'days'}`;
+  const rangeLabel = logLabel;
 
   const patterns = useMemo(() => {
     if (loggedCount === 0) return [];
@@ -249,6 +271,74 @@ export function AnalyticsPage() {
 
   const proteinTarget = goals?.track_protein ? goals.protein_target : null;
 
+  const trendConfig = useMemo(() => {
+    const waterFactor = units === 'imperial' ? 1 / 29.5735 : 1;
+    const map: Record<TrendMetric, { label: string; unit: string; color: string; target: number | null }> = {
+      protein: { label: 'Protein', unit: 'g', color: MACRO_COLORS.protein, target: goals?.track_protein ? goals.protein_target : null },
+      carbs: { label: 'Carbohydrates', unit: 'g', color: MACRO_COLORS.carbs, target: goals?.track_carbs ? goals.carbs_target : null },
+      fat: { label: 'Fat', unit: 'g', color: MACRO_COLORS.fat, target: goals?.track_fat ? goals.fat_target : null },
+      fiber: { label: 'Fiber', unit: 'g', color: '#6f9c67', target: goals?.track_fiber ? goals.fiber_target : null },
+      water: {
+        label: 'Water',
+        unit: units === 'imperial' ? 'fl oz' : 'ml',
+        color: '#3f7f9c',
+        target: goals?.track_water && goals.water_target_ml ? goals.water_target_ml * waterFactor : null,
+      },
+    };
+    return map;
+  }, [goals, units]);
+  const activeTrend = trendConfig[trendMetric];
+  const trendValueOf = useMemo(
+    () => (day: TrendDay) =>
+      trendMetric === 'water'
+        ? units === 'imperial'
+          ? Math.round(mlToOz(day.water))
+          : Math.round(day.water)
+        : Math.round(Number(day[trendMetric])),
+    [trendMetric, units],
+  );
+  const trendData = useMemo(
+    () => chartData.map((day) => ({ ...day, trendValue: trendValueOf(day) })),
+    [chartData, trendValueOf],
+  );
+  const trendAverage = loggedCount
+    ? loggedDays.reduce((sum, day) => {
+        const raw = trendMetric === 'water' ? (units === 'imperial' ? mlToOz(day.water) : day.water) : Number(day[trendMetric]);
+        return sum + raw;
+      }, 0) / loggedCount
+    : 0;
+  const trendYMax = useMemo(() => {
+    const maxValue = Math.max(...trendData.map((d) => d.trendValue), activeTrend.target ?? 0, trendMetric === 'water' ? 100 : 40);
+    const step = maxValue > 500 ? 100 : maxValue > 150 ? 50 : 25;
+    return Math.ceil((maxValue * 1.15) / step) * step;
+  }, [trendData, activeTrend.target, trendMetric]);
+
+  const topFoods = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; calories: number }>();
+    for (const entry of periodEntries) {
+      const name = entry.food_name.trim();
+      if (!name) continue;
+      const row = map.get(name) ?? { name, count: 0, calories: 0 };
+      row.count += 1;
+      row.calories += Number(entry.calories) || 0;
+      map.set(name, row);
+    }
+    return [...map.values()]
+      .sort((a, b) => b.count - a.count || b.calories - a.calories || a.name.localeCompare(b.name))
+      .slice(0, 5);
+  }, [periodEntries]);
+
+  const mealSlots = useMemo(() => {
+    const defs: { type: MealType; label: string }[] = [
+      { type: 'breakfast', label: 'Breakfast' },
+      { type: 'lunch', label: 'Lunch' },
+      { type: 'dinner', label: 'Dinner' },
+      { type: 'snack', label: 'Snacks' },
+    ];
+    return defs.map((def) => ({ ...def, count: periodEntries.filter((e) => e.meal_type === def.type).length }));
+  }, [periodEntries]);
+  const maxSlotCount = Math.max(1, ...mealSlots.map((slot) => slot.count));
+
   const nutrientRows = useMemo(
     () => [
       {
@@ -316,17 +406,43 @@ export function AnalyticsPage() {
             clarity.
           </p>
         </div>
-        <Segmented<Range>
-          ariaLabel="Choose a date range"
-          value={range}
-          onChange={setRange}
-          options={[
-            { value: '7', label: '7 days' },
-            { value: '14', label: '14 days' },
-            { value: '30', label: '30 days' },
-          ]}
-          className="self-start"
-        />
+        <div className="flex flex-col gap-3 self-start lg:items-end">
+          <Segmented<Range>
+            ariaLabel="Choose a date range"
+            value={range}
+            onChange={setRange}
+            options={[
+              { value: '7', label: '7 days' },
+              { value: '14', label: '14 days' },
+              { value: '30', label: '30 days' },
+              { value: 'custom', label: 'Custom' },
+            ]}
+          />
+          {range === 'custom' && (
+            <div className="flex flex-wrap items-end gap-2.5">
+              <Field label="From" htmlFor="insights-from" className="min-w-[140px]">
+                <Input
+                  id="insights-from"
+                  type="date"
+                  value={customFrom}
+                  max={customTo && customTo <= today ? customTo : today}
+                  onChange={(e) => setCustomFrom(e.target.value || addDaysKey(customTo || today, -13))}
+                />
+              </Field>
+              <Field label="To" htmlFor="insights-to" className="min-w-[140px]">
+                <Input
+                  id="insights-to"
+                  type="date"
+                  value={customTo}
+                  min={customFrom}
+                  max={today}
+                  onChange={(e) => setCustomTo(e.target.value && e.target.value <= today ? e.target.value : today)}
+                />
+              </Field>
+              <p className="pb-2.5 text-[11.5px] text-muted">Up to {MAX_CUSTOM_DAYS} days</p>
+            </div>
+          )}
+        </div>
       </header>
 
       {loggedCount === 0 ? (
@@ -347,7 +463,7 @@ export function AnalyticsPage() {
               <Plus className="size-4" aria-hidden />
               Add food
             </Button>
-            {range !== '30' && entries.length > 0 ? (
+            {periodDays < 30 && entries.length > 0 ? (
               <Button variant="outline" onClick={() => setRange('30')}>
                 View last 30 days
               </Button>
@@ -387,7 +503,7 @@ export function AnalyticsPage() {
               tint="bg-[#e4f1f7] text-[#2f6f8f]"
               label="Logging consistency"
               value={`${consistency}%`}
-              caption={`${loggedCount} of ${days} days had meals`}
+              caption={`${loggedCount} of ${periodDays} days had meals`}
             />
             <KpiCard
               icon={Sparkles}
@@ -437,7 +553,7 @@ export function AnalyticsPage() {
                       tickLine={false}
                       axisLine={false}
                       tickMargin={10}
-                      interval={days === 30 ? 4 : days === 14 ? 2 : 0}
+                      interval={periodDays <= 7 ? 0 : Math.ceil(periodDays / 7) - 1}
                     />
                     <YAxis
                       domain={[0, yMax]}
@@ -458,7 +574,7 @@ export function AnalyticsPage() {
                       stroke={chartStroke}
                       strokeWidth={2.5}
                       fill="url(#calorieFill)"
-                      dot={days === 7 ? { r: 3.2, fill: chartStroke, stroke: 'var(--surface)', strokeWidth: 2 } : false}
+                      dot={periodDays <= 7 ? { r: 3.2, fill: chartStroke, stroke: 'var(--surface)', strokeWidth: 2 } : false}
                       activeDot={{ r: 5, fill: chartStroke, stroke: 'var(--surface)', strokeWidth: 2.5 }}
                       animationDuration={650}
                     />
@@ -481,7 +597,7 @@ export function AnalyticsPage() {
                   <div>
                     <h2 className="title-md text-ink">Logging rhythm</h2>
                     <p className="mt-0.5 text-[13px] text-muted">
-                      {loggedCount} of {days} days logged ({consistency}%)
+                      {loggedCount} of {periodDays} days logged ({consistency}%)
                     </p>
                   </div>
                   <span className="flex size-9 items-center justify-center rounded-2xl bg-primary-soft text-leaf">
@@ -553,6 +669,149 @@ export function AnalyticsPage() {
                   </ul>
                 </section>
               )}
+            </div>
+          </div>
+
+          {/* Nutrient trends + most logged */}
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <section className="card-surface min-w-0 p-5 sm:p-6" aria-label="Nutrient trends">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+                <div>
+                  <h2 className="title-md text-ink">{activeTrend.label} over time</h2>
+                  <p className="mt-0.5 text-[13px] text-muted">Daily {activeTrend.label.toLowerCase()} across the selected range.</p>
+                </div>
+                <Segmented<TrendMetric>
+                  ariaLabel="Choose a nutrient to chart"
+                  value={trendMetric}
+                  onChange={setTrendMetric}
+                  size="sm"
+                  options={[
+                    { value: 'protein', label: 'Protein' },
+                    { value: 'carbs', label: 'Carbs' },
+                    { value: 'fat', label: 'Fat' },
+                    { value: 'fiber', label: 'Fiber' },
+                    { value: 'water', label: 'Water' },
+                  ]}
+                  className="self-start"
+                />
+              </div>
+              <div
+                className="mt-4 h-[250px] w-full"
+                role="img"
+                aria-label={`Area chart of daily ${activeTrend.label.toLowerCase()} over ${periodDays} days`}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={trendData} margin={{ top: 14, right: 8, left: -14, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id={`trendFill-${trendMetric}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={activeTrend.color} stopOpacity={0.3} />
+                        <stop offset="100%" stopColor={activeTrend.color} stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray="4 6" />
+                    <XAxis
+                      dataKey="axisLabel"
+                      tick={{ fill: 'var(--muted)', fontSize: 11 }}
+                      tickLine={false}
+                      axisLine={false}
+                      tickMargin={10}
+                      interval={periodDays <= 7 ? 0 : Math.ceil(periodDays / 7) - 1}
+                    />
+                    <YAxis
+                      domain={[0, trendYMax]}
+                      tick={{ fill: 'var(--muted)', fontSize: 11 }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={48}
+                      tickFormatter={(value) => String(Math.round(Number(value)))}
+                    />
+                    <Tooltip
+                      content={<NutrientTooltip unit={activeTrend.unit} label={activeTrend.label} />}
+                      cursor={{ stroke: 'var(--line)', strokeWidth: 1.5 }}
+                    />
+                    {activeTrend.target && activeTrend.target > 0 && (
+                      <ReferenceLine y={activeTrend.target} stroke={activeTrend.color} strokeWidth={1.5} strokeDasharray="6 5" />
+                    )}
+                    <Area
+                      type="monotone"
+                      dataKey="trendValue"
+                      name={activeTrend.label}
+                      stroke={activeTrend.color}
+                      strokeWidth={2.5}
+                      fill={`url(#trendFill-${trendMetric})`}
+                      dot={periodDays <= 7 ? { r: 3.2, fill: activeTrend.color, stroke: 'var(--surface)', strokeWidth: 2 } : false}
+                      activeDot={{ r: 5, fill: activeTrend.color, stroke: 'var(--surface)', strokeWidth: 2.5 }}
+                      animationDuration={500}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5 text-xs text-muted">
+                <span>
+                  Average of{' '}
+                  <span className="tnum font-semibold text-ink">
+                    {round(trendAverage)} {activeTrend.unit}
+                  </span>{' '}
+                  on logged days
+                </span>
+                {activeTrend.target && activeTrend.target > 0 ? (
+                  <span>
+                    Goal {round(activeTrend.target)} {activeTrend.unit} / day
+                  </span>
+                ) : (
+                  <span>No goal set for this nutrient</span>
+                )}
+              </div>
+            </section>
+
+            <div className="space-y-5">
+              <section className="card-surface p-5 sm:p-6" aria-label="Most logged foods">
+                <h2 className="title-md text-ink">Most logged foods</h2>
+                <p className="mt-0.5 text-[13px] text-muted">What showed up most often in your diary in this range.</p>
+                {topFoods.length > 0 ? (
+                  <ol className="mt-4 space-y-2.5">
+                    {topFoods.map((food, index) => (
+                      <li key={food.name} className="flex items-center gap-3 rounded-2xl bg-surface-2/60 px-3.5 py-2.5">
+                        <span className="tnum flex size-6 shrink-0 items-center justify-center rounded-full bg-surface text-[11px] font-bold text-muted">
+                          {index + 1}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{food.name}</span>
+                        <span className="tnum shrink-0 text-[11.5px] text-muted">
+                          {food.count}× · {formatKcal(food.calories / Math.max(1, food.count))} kcal
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-4 rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
+                    No foods logged in this range.
+                  </p>
+                )}
+              </section>
+
+              <section className="card-surface p-5 sm:p-6" aria-label="Meals by time of day">
+                <h2 className="title-md text-ink">When you log meals</h2>
+                <p className="mt-0.5 text-[13px] text-muted">How your logged meals split across the day.</p>
+                <ul className="mt-4 space-y-3">
+                  {mealSlots.map((slot) => (
+                    <li key={slot.type}>
+                      <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                        <span className="font-medium text-ink">{slot.label}</span>
+                        <span className="tnum text-muted">
+                          <span className="font-semibold text-ink">{slot.count}</span> {slot.count === 1 ? 'meal' : 'meals'}
+                        </span>
+                      </div>
+                      <ProgressBar
+                        value={slot.count}
+                        max={maxSlotCount}
+                        color="#3e7e5b"
+                        className="mt-1.5"
+                        label={`${slot.label} meals logged`}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
             </div>
           </div>
 
@@ -762,6 +1021,33 @@ function MacroTooltip({
       <p className="text-xs font-semibold text-ink">{payload[0]?.name}</p>
       <p className="tnum mt-1 text-[11.5px] text-muted">
         {payload[0]?.payload?.share ?? 0}% of energy · {round(payload[0]?.payload?.grams ?? 0)} g avg/day
+      </p>
+    </div>
+  );
+}
+
+function NutrientTooltip({
+  active,
+  payload,
+  unit,
+  label,
+}: {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: TrendDay & { trendValue: number } }>;
+  unit: string;
+  label: string;
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const day = payload[0]?.payload;
+  if (!day) return null;
+  return (
+    <div className="rounded-2xl border border-line bg-surface px-3.5 py-3 shadow-float">
+      <p className="text-xs font-semibold text-ink">{day.fullLabel}</p>
+      <p className="tnum mt-1.5 font-display text-[1.35rem] font-bold leading-none tracking-[-0.03em] text-ink">
+        {round(day.trendValue)} <span className="font-sans text-[11px] font-medium tracking-normal text-muted">{unit}</span>
+      </p>
+      <p className="mt-1.5 text-[11.5px] text-muted">
+        {label} · {day.meals === 0 ? 'No meals logged' : `${day.meals} ${day.meals === 1 ? 'meal' : 'meals'} logged`}
       </p>
     </div>
   );

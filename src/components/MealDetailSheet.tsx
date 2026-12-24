@@ -444,8 +444,8 @@ export function MealDetailSheet({
                   id="edit-servings"
                   type="number"
                   inputMode="decimal"
-                  min={0.25}
-                  step={0.25}
+                  min={0.05}
+                  step="any"
                   value={Number.isFinite(draft.quantity) ? draft.quantity : ''}
                   onChange={(e) => handleServingsChange(e.target.value)}
                 />
@@ -493,7 +493,7 @@ export function MealDetailSheet({
                           type="number"
                           inputMode="decimal"
                           min={0}
-                          step={5}
+                          step="any"
                           value={Math.round(item.grams)}
                           onChange={(e) => handleIngredientGrams(index, e.target.value)}
                           className="h-9 py-1.5 pl-2.5 pr-7 text-right text-[13px]"
@@ -545,7 +545,7 @@ function MacroInput({ id, label, value, onChange }: { id: string; label: string;
         type="number"
         inputMode="decimal"
         min={0}
-        step={label.includes('Calories') ? 5 : 0.5}
+        step="any"
         value={Number.isFinite(value) ? value : ''}
         onChange={(e) => onChange(e.target.value)}
       />

@@ -1,0 +1,34 @@
+name: Import Fare source
+
+on:
+  push:
+    paths:
+      - '.github/workflows/import-source-once.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          page="https://tmpfiles.org/wLAWmkcyCVgW/fare-src.tar.gz"
+          dl=$(curl -fsSL -A "Mozilla/5.0" "$page" | grep -oE 'https://tmpfiles\.org/dl/[^"]+fare-src\.tar\.gz' | head -n 1)
+          test -n "$dl"
+          curl -fsSL -A "Mozilla/5.0" "$dl" -o /tmp/fare-src.tar.gz
+          echo "d38e275893308e6983b5272796578dc13a3b3b1d0e9e895aab9a561bc467453f  /tmp/fare-src.tar.gz" | sha256sum -c -
+          git config user.name "Freebuff"
+          git config user.email "cloud@freebuff.local"
+          git rm -q .github/workflows/import-source-once.yml
+          tar -xzf /tmp/fare-src.tar.gz -C .
+          git add -A
+          git commit -m "Build Fare AI nutrition tracker with Supabase and Cloudflare Pages" -m "Implements the PRD end to end: auth and onboarding, photo/description meal scanning with editable estimates and built-in fallback, food library and saved meals, diary, goals, hydration, insights, Fare Coach, settings, exports, and demo mode. Adds Supabase schema/RLS/storage migration, Cloudflare Pages Functions for optional AI with rate limiting, unit tests, and deployment docs."
+          git push origin HEAD:main

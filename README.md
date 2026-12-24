@@ -159,7 +159,6 @@ src/
 functions/api/       Cloudflare Pages Functions: analyze, assistant, health, shared utilities
 supabase/migrations/ PostgreSQL schema, RLS, triggers, account deletion RPC, storage policies
 public/              Static images, _headers, _redirects
-functions/           Cloudflare Pages Functions (deployed automatically)
 tests/               Vitest tests
 ```
 

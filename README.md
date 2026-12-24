@@ -94,7 +94,7 @@ AI_MODEL=gpt-4o-mini
 
 ## Deploy to Cloudflare Pages
 
-The app is a static Vite SPA in `dist/` with Pages Functions in `functions/`, SPA fallback in `public/_redirects`, and security/cache headers in `public/_headers`.
+The app is a static Vite SPA in `dist/` with Pages Functions in `functions/`, SPA fallback in `public/_redirects`, and security/cache headers in `public/_headers`. The repo pins Node `22.23.4` (`.nvmrc`), installs devDependencies even when Cloudflare sets `NODE_ENV=production` (`.npmrc`), and enables `nodejs_compat` for Functions in `wrangler.toml`.
 
 ### Option A — Wrangler direct upload
 
@@ -119,7 +119,7 @@ Connect the repository in Cloudflare → **Workers & Pages → Create → Pages 
 - Production branch: `main`
 - Framework preset: Vite (or none)
 - Build command: `npm run build`
-- Build output directory: `dist`
+- Build output directory: `dist` (also set by `pages_build_output_dir` in `wrangler.toml`)
 - Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (and optionally `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`) under **Settings → Variables and Secrets** for Production (and Preview if wanted). `functions/` is deployed automatically.
 
 ### After the first deploy
@@ -159,6 +159,7 @@ src/
 functions/api/       Cloudflare Pages Functions: analyze, assistant, health, shared utilities
 supabase/migrations/ PostgreSQL schema, RLS, triggers, account deletion RPC, storage policies
 public/              Static images, _headers, _redirects
+functions/           Cloudflare Pages Functions (deployed automatically)
 tests/               Vitest tests
 ```
 

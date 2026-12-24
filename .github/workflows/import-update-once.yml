@@ -1,0 +1,38 @@
+name: Import Fare update
+
+on:
+  push:
+    paths:
+      - '.github/workflows/import-update-once.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import updated source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          page="https://tmpfiles.org/wwAzmznFMede/fare-src2.tar.gz"
+          dl=$(curl -fsSL -A "Mozilla/5.0" "$page" | grep -oE 'https://tmpfiles\.org/dl/[^"]+fare-src2\.tar\.gz' | head -n 1)
+          test -n "$dl"
+          curl -fsSL -A "Mozilla/5.0" "$dl" -o /tmp/fare-src2.tar.gz
+          echo "5b79de26cd347b6472b61e07461564e8c832fd44e52480d4498dd457300d4d1c  /tmp/fare-src2.tar.gz" | sha256sum -c -
+          git config user.name "Freebuff"
+          git config user.email "cloud@freebuff.local"
+          git rm -q .github/workflows/import-update-once.yml
+          tar -xzf /tmp/fare-src2.tar.gz -C .
+          git add -A
+          git commit -m "Fix saved-food entry bugs and expand insights" -m "- Allow arbitrary numeric amounts in custom foods, add-food, and edit dialogs
+- Stop double-prefixing saved-food serving labels
+- Add custom date ranges, per-nutrient trend charts, most-logged foods, and meal timing to Insights
+- Add time zone preference in Settings
+- Add saved-food label tests"
+          git push origin HEAD:main

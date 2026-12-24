@@ -1,6 +1,6 @@
 # Fare — AI Nutrition Tracker
 
-**Fare** (“nutrition made clear”) is a responsive AI nutrition tracker inspired by Cal AI. Photograph a meal, describe it in words, or pick from a food library; Fare estimates the items, portions, and nutrients so you can review, correct, and save them in a few seconds. Built with React, TypeScript, Tailwind CSS, Supabase, and Cloudflare Pages.
+**Fare** (“nutrition made clear”) is a responsive AI nutrition tracker inspired by Cal AI. Photograph a meal, describe it in words, or pick from a food library; Fare estimates the items, portions, and nutrients so you can review, correct, and save them in a few seconds. Built with React, TypeScript, Tailwind CSS, Supabase, and Cloudflare Workers.
 
 > Nutrition estimates are educational starting points, not medical advice. Fare does not prescribe calorie deficits, and it turns calorie targets off for minors.
 
@@ -18,11 +18,11 @@
 
 ## Tech stack
 
-React 19 · TypeScript · Vite 8 · Tailwind CSS v4 · React Router 7 · Supabase (Auth, Postgres + RLS, Storage) · Recharts · Framer Motion · lucide-react · Radix Dialog/Switch · Cloudflare Pages + Pages Functions · Vitest.
+React 19 · TypeScript · Vite 8 · Tailwind CSS v4 · React Router 7 · Supabase (Auth, Postgres + RLS, Storage) · Recharts · Framer Motion · lucide-react · Radix Dialog/Switch · Cloudflare Workers (static assets + API) · Vitest.
 
 ## Quick start
 
-Requirements: Node 20+ and npm, plus a Supabase project.
+Requirements: Node 22.19+ and npm, plus a Supabase project.
 
 ```bash
 npm install
@@ -58,17 +58,17 @@ Email sign-up is enabled by default. Supabase's built-in email sender is rate-li
 
 | Variable | Where it lives | Purpose |
 | --- | --- | --- |
-| `VITE_SUPABASE_URL` | `.env.local` / Cloudflare build variables | Supabase project URL (safe to expose) |
-| `VITE_SUPABASE_ANON_KEY` | `.env.local` / Cloudflare build variables | Supabase publishable/anon key (safe to expose; RLS protects data) |
-| `AI_API_KEY` | Cloudflare Pages secret / `.dev.vars` | Optional server-side AI provider key. **Never** put this in a `VITE_` variable |
-| `AI_BASE_URL` | Cloudflare Pages env / `.dev.vars` | OpenAI-compatible base URL (default `https://api.openai.com/v1`) |
-| `AI_MODEL` | Cloudflare Pages env / `.dev.vars` | Model name (default `gpt-4o-mini`; use a vision-capable model for photo scans) |
+| `VITE_SUPABASE_URL` | `.env.local` / Workers Builds build variables | Supabase project URL (safe to expose) |
+| `VITE_SUPABASE_ANON_KEY` | `.env.local` / Workers Builds build variables | Supabase publishable/anon key (safe to expose; RLS protects data) |
+| `AI_API_KEY` | Worker secret / `.dev.vars` | Optional server-side AI provider key. **Never** put this in a `VITE_` variable |
+| `AI_BASE_URL` | Worker variable / `.dev.vars` | OpenAI-compatible base URL (default `https://api.openai.com/v1`) |
+| `AI_MODEL` | Worker variable / `.dev.vars` | Model name (default `gpt-4o-mini`; use a vision-capable model for photo scans) |
 
 Never expose a Supabase `service_role` key in this app.
 
-## Optional AI (Cloudflare Pages Functions)
+## Optional AI (Cloudflare Worker API)
 
-The `functions/api/` folder contains:
+`worker/index.ts` routes `/api/*` to the handlers in `functions/api/`:
 
 - `POST /api/analyze` — image (JPEG/PNG/WEBP data URL) and/or text description → structured meal items with portions and nutrients
 - `POST /api/assistant` — question + compact diary context → coach reply
@@ -84,7 +84,7 @@ The `functions/api/` folder contains:
 
 The AI routes apply a best-effort per-IP rate limit per Cloudflare isolate (12 meal analyses and 30 coach replies per minute). For a hard global limit, add a Cloudflare WAF rate-limiting rule in front of `/api/*`.
 
-To use AI while testing Pages Functions locally, create `.dev.vars` (git-ignored):
+To use AI while testing the Worker locally, create `.dev.vars` (git-ignored):
 
 ```bash
 AI_API_KEY=your-key
@@ -92,46 +92,47 @@ AI_BASE_URL=https://api.openai.com/v1
 AI_MODEL=gpt-4o-mini
 ```
 
-## Deploy to Cloudflare Pages
+## Deploy to Cloudflare Workers
 
-The app is a static Vite SPA in `dist/` with Pages Functions in `functions/`, SPA fallback in `public/_redirects`, and security/cache headers in `public/_headers`. The repo pins Node `22.23.4` (`.nvmrc`), installs devDependencies even when Cloudflare sets `NODE_ENV=production` (`.npmrc`), and enables `nodejs_compat` for Functions in `wrangler.toml`.
+Fare deploys as one Cloudflare Worker (`fare-nutrition`): static app files from `dist/` plus API routes handled by `worker/index.ts`, which reuses the handlers in `functions/api/`. `wrangler.toml` sets `main`, serves `./dist` as static assets with single-page-application fallback, and sends `/api/*` to the Worker first. The repo pins Node `22.23.4` (`.nvmrc`) and installs devDependencies even when Cloudflare sets `NODE_ENV=production` (`.npmrc`).
 
-### Option A — Wrangler direct upload
+### Option A — Workers Builds (Git integration)
+
+Connect the repository in the Cloudflare dashboard: **Workers & Pages → Create → Workers → Import a repository** (or add a Workers Builds trigger to an existing Worker named `fare-nutrition`).
+
+- Production branch: `main`
+- Build command: `npm run build`
+- Deploy command: `npx wrangler deploy`
+- Build variables: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (needed at build time; these are publishable values, protected by RLS)
+- Runtime variables/secrets (optional): `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`
+
+Each push to `main` builds `dist/` and runs `wrangler deploy`, which uploads the assets and the Worker together.
+
+### Option B — Wrangler direct deploy
 
 ```bash
 npx wrangler login
-npm run cf:deploy        # builds, then deploys dist/ + functions/ to the fare-nutrition Pages project
+npm run cf:deploy        # builds, then deploys the Worker, assets, and API routes
 ```
 
-- The Vite build reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from `.env.local` (or your shell environment) and bakes them into the static bundle. These are publishable values, protected by RLS.
-- Add runtime secrets to the Pages project so `/api/*` can use AI (optional):
+Add optional runtime secrets to the Worker:
 
 ```bash
-npx wrangler pages secret put AI_API_KEY --project-name fare-nutrition
-npx wrangler pages secret put AI_BASE_URL --project-name fare-nutrition
-npx wrangler pages secret put AI_MODEL --project-name fare-nutrition
+npx wrangler secret put AI_API_KEY
+npx wrangler secret put AI_BASE_URL
+npx wrangler secret put AI_MODEL
 ```
-
-### Option B — Git integration
-
-Connect the repository in Cloudflare → **Workers & Pages → Create → Pages → Connect to Git**:
-
-- Production branch: `main`
-- Framework preset: Vite (or none)
-- Build command: `npm run build`
-- Build output directory: `dist` (also set by `pages_build_output_dir` in `wrangler.toml`)
-- Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (and optionally `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`) under **Settings → Variables and Secrets** for Production (and Preview if wanted). `functions/` is deployed automatically.
 
 ### After the first deploy
 
-1. In Supabase → **Authentication → URL Configuration**, set **Site URL** to `https://<your-project>.pages.dev` (or your custom domain) and add `https://<your-project>.pages.dev/**` to **Redirect URLs**. Without this, confirmation and password-reset emails redirect to `localhost:3000`.
-2. Open `/api/health` on the deployed site to confirm Functions are live and whether AI is configured.
-3. Optional: add a custom domain in Cloudflare Pages, then add that domain to Supabase's Site URL/Redirect URLs.
+1. In Supabase → **Authentication → URL Configuration**, set **Site URL** to your Worker URL (for example `https://fare-nutrition.<your-subdomain>.workers.dev` or your custom domain) and add `https://<your-domain>/**` to **Redirect URLs**. Without this, confirmation and password-reset emails redirect to `localhost:3000`.
+2. Open `/api/health` on the deployed site to confirm the Worker is live and whether AI is configured.
+3. Optional: add a custom domain or route in Cloudflare, then add that domain to Supabase's Site URL and Redirect URLs.
 
-Local Pages preview (static + Functions + `.dev.vars`):
+Local Worker preview (static assets + API routes + `.dev.vars`):
 
 ```bash
-npm run cf:dev           # http://localhost:3000
+npm run cf:dev           # builds, then serves http://localhost:3000
 ```
 
 ## Scripts
@@ -142,10 +143,10 @@ npm run cf:dev           # http://localhost:3000
 | `npm run build` | Type-check and build the production SPA into `dist/` |
 | `npm run preview` | Preview the production build |
 | `npm run typecheck` | TypeScript check for the app |
-| `npm test` | Vitest unit tests (nutrition math, meal analysis, coach routing, Pages Functions + rate limiting) |
-| `npx tsc -p functions/tsconfig.json` | Type-check the Cloudflare Pages Functions |
-| `npm run cf:dev` | Build and run Cloudflare Pages locally with Functions |
-| `npm run cf:deploy` | Build and deploy to Cloudflare Pages with Wrangler |
+| `npm test` | Vitest unit tests (nutrition math, meal analysis, coach routing, Worker and API routing + rate limiting) |
+| `npx tsc -p functions/tsconfig.json` | Type-check the Cloudflare API handlers and Worker entry |
+| `npm run cf:dev` | Build and run the Cloudflare Worker (assets + API) locally |
+| `npm run cf:deploy` | Build and deploy the Worker to Cloudflare with Wrangler |
 
 ## Project structure
 
@@ -156,9 +157,10 @@ src/
   lib/               analyzer, foodDatabase, nutrition, assistant, cloud, supabase, demoData, images, export
   pages/             Login, AuthCallback, ResetPassword, Onboarding, Dashboard, Scanner, Diary, Goals, Analytics, Assistant, Settings, NotFound
   styles.css         Tailwind v4 theme, fonts, light/dark tokens
-functions/api/       Cloudflare Pages Functions: analyze, assistant, health, shared utilities
+functions/api/       API handlers: analyze, assistant, health, shared utilities
+worker/              Cloudflare Worker entry: /api/* routing + static asset fallback
 supabase/migrations/ PostgreSQL schema, RLS, triggers, account deletion RPC, storage policies
-public/              Static images, _headers, _redirects
+public/              Static images and _headers
 tests/               Vitest tests
 ```
 

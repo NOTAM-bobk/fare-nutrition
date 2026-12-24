@@ -1,5 +1,5 @@
 /**
- * Shared helpers for Fare's Cloudflare Pages Functions.
+ * Shared helpers for Fare's Cloudflare API routes (Cloudflare Worker and Pages Functions).
  * AI is optional: without AI_API_KEY every endpoint reports "not configured"
  * with a 503, and the React app falls back to its built-in estimator and coach.
  */
